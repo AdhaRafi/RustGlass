@@ -14,11 +14,26 @@ use std::time::Duration;
 pub const CARD_W: f32 = 312.0;
 pub const COMPACT_H: f32 = 202.0;
 pub const HOVER_H: f32 = 248.0;
-pub const IPOD_W: f32 = 388.0;
-pub const IPOD_H: f32 = 166.0;
+// Exact 2.1333 aspect ratio matching assets/ipod_chassis_hd.png (854x400)
+pub const IPOD_W: f32 = 384.0;
+pub const IPOD_H: f32 = 180.0;
+const IPOD_CORNER_RATIO: f32 = 0.116;
 const QUEUE_ROW_H: f32 = 40.0;
 const MAX_QUEUE_ROWS: usize = 3;
 const COLLAPSE_GRACE_SECS: f64 = 0.36;
+
+fn ipod_chassis_image(ctx: &mut Context) -> Option<ImageId> {
+    let id = Id::new("rustglass-ipod-chassis-hd");
+    if let Some(existing) = ctx.try_get::<ImageId>(id) {
+        return Some(existing);
+    }
+    const CHASSIS_PNG: &[u8] = include_bytes!("../../../assets/ipod_chassis_hd.png");
+    let img = image::load_from_memory(CHASSIS_PNG).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    let img_id = ctx.add_image(w, h, img.into_raw());
+    ctx.set(id, img_id);
+    Some(img_id)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -69,14 +84,6 @@ impl MiniWidgetSize {
             Self::Small => "S",
             Self::Medium => "M",
             Self::Large => "L",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Small => "Compact",
-            Self::Medium => "Normal",
-            Self::Large => "Large",
         }
     }
 
@@ -144,6 +151,19 @@ impl MiniWidgetSkin {
     pub fn next(self) -> Self {
         let idx = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
         Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    fn chassis_tint(self) -> Color {
+        match self {
+            Self::SpaceGray => Color::WHITE,
+            Self::Silver => Color::WHITE,
+            Self::Midnight => Color::hex(0x6e7386),
+            Self::LiquidGlass => Color::white(0.76),
+            Self::Emerald => Color::hex(0x6ee7b7),
+            Self::Ocean => Color::hex(0x7dd3fc),
+            Self::Sakura => Color::hex(0xf9a8d4),
+            Self::Crimson => Color::hex(0xfda4af),
+        }
     }
 
     /// `(body_top, body_bot, wheel_bg, wheel_ink, screen_top, screen_bot, accent)`
@@ -348,6 +368,7 @@ impl MiniWidget {
         w.set_resizable(false);
         w.set_min_inner_size(Some(LogicalSize::new(tw, th)));
         let _ = w.request_inner_size(LogicalSize::new(tw, th));
+        sync_window_shape(w, prefs, false, (tw, th));
         w.set_window_level(WindowLevel::AlwaysOnTop);
 
         if let Some((x, y)) = saved_pos {
@@ -383,6 +404,7 @@ impl MiniWidget {
         self.scrubbing = false;
 
         crate::chrome::set_mini_mode(false);
+        crate::chrome::set_window_round_rgn(w, None, (0.0, 0.0));
         w.set_window_level(WindowLevel::Normal);
         w.set_resizable(true);
         w.set_min_inner_size(Some(LogicalSize::new(760.0, 540.0)));
@@ -439,6 +461,7 @@ impl MiniWidget {
             if let Some(win) = w {
                 win.set_min_inner_size(Some(LogicalSize::new(target.0, target.1)));
                 let _ = win.request_inner_size(LogicalSize::new(target.0, target.1));
+                sync_window_shape(win, prefs, self.queue_open, target);
             }
             changed = true;
         }
@@ -541,53 +564,42 @@ impl MiniWidget {
         let body_h = (IPOD_H * s).round().min(screen.height());
         let body_rect = rect(screen.left(), screen.top(), screen.width(), body_h);
         let theme_acc = accent_color();
-        let (body_top, body_bot, wheel_bg, wheel_ink, lcd_top, lcd_bot, skin_acc) =
+        let (body_top, body_bot, _, _, lcd_top, lcd_bot, skin_acc) =
             prefs.skin.palette(theme_acc);
         let is_silver = prefs.skin == MiniWidgetSkin::Silver;
+        let chassis_img = ipod_chassis_image(ctx);
 
-        // Backdrop: for LiquidGlass skin, render dynamic blurred wallpaper behind the chassis
+        let cover_hex = track
+            .and_then(|t| t.color.or_else(|| desk.art.color(&t.art)))
+            .unwrap_or(0x6e8094);
+
+        // Backdrop: blurred wallpaper for LiquidGlass, or clean matte backing for queue drawer
         if prefs.skin == MiniWidgetSkin::LiquidGlass {
-            let cover_color = track
-                .and_then(|t| t.color.or_else(|| desk.art.color(&t.art)))
-                .unwrap_or(0x8056fa);
             desk.art
-                .wallpaper(ctx, art.filter(|_| !desk.extra.plain), glow, cover_color);
+                .wallpaper(ctx, art.filter(|_| !desk.extra.plain), glow, cover_hex);
         }
 
-        // Outer iPod anodized / glass chassis
+        // Ultra-HD Photorealistic iPod Chassis Texture (exact 1:1 aluminum render)
         {
             let mut bg = ctx.background();
-            bg.gradient(screen, 0., body_top, body_bot, vec2(0.15, 1.0));
-            if prefs.skin == MiniWidgetSkin::LiquidGlass {
-                bg.image(
-                    Rect::from_center_size(
-                        vec2(body_rect.left() + 80. * s, body_rect.top() + 50. * s),
-                        vec2(240. * s, 160. * s),
-                    ),
-                    0.,
-                    glow,
-                    UV,
-                    skin_acc.fade(0.22),
-                );
+            if screen.height() > body_h + 1.0 {
+                bg.gradient(screen, 0., body_top, body_bot, vec2(0.15, 1.0));
+            } else if prefs.skin != MiniWidgetSkin::LiquidGlass {
+                bg.fill(screen, 0., Color::hex(0x16171a));
             }
-            // Subtle top specular highlight edge
-            bg.gradient(
-                rect(screen.left(), screen.top(), screen.width(), 1.5),
-                0.,
-                Color::white(if is_silver { 0.65 } else { 0.24 }),
-                skin_acc.fade(0.16),
-                vec2(1., 0.),
-            );
-            bg.stroke(
-                screen.shrink(0.5),
-                8.,
-                1.0,
+            if let Some(img) = chassis_img {
+                bg.image(body_rect, 0., img, UV, prefs.skin.chassis_tint());
                 if is_silver {
-                    Color::black(0.16)
-                } else {
-                    Color::white(0.16)
-                },
-            );
+                    // Lift brushed Space Gray into cool anodized Silver while keeping specular depth
+                    bg.fill(
+                        body_rect,
+                        body_h * IPOD_CORNER_RATIO,
+                        Color::rgba(0.86, 0.90, 0.96, 0.24),
+                    );
+                }
+            } else {
+                bg.gradient(body_rect, body_h * IPOD_CORNER_RATIO, body_top, body_bot, vec2(0.15, 1.0));
+            }
         }
 
         let playing = desk.audio.is_playing();
@@ -618,67 +630,57 @@ impl MiniWidget {
         let mut next_skin = false;
         let mut next_size = false;
 
+        // Exact normalized coordinates measured from assets/ipod_chassis_hd.png
+        let bw = body_rect.width();
+        let bh = body_rect.height();
+        let lcd_inner = rect(
+            body_rect.left() + bw * 0.0475,
+            body_rect.top() + bh * 0.1110,
+            bw * (0.5400 - 0.0475),
+            bh * (0.8875 - 0.1110),
+        );
+        let wheel_center = vec2(body_rect.left() + bw * 0.7652, body_rect.top() + bh * 0.4988);
+        let wheel_r = bh * 0.3563;
+        let inner_r = wheel_r * 0.365;
+        let center_rect = Rect::from_center_size(wheel_center, Vec2::splat(inner_r * 2.0));
         let pad = (14.0 * s).round();
-        let lcd_w = ((body_rect.width() - pad * 2.0) * 0.56).round();
-        let lcd_outer = rect(
-            body_rect.left() + pad,
-            body_rect.top() + pad,
-            lcd_w,
-            (body_h - pad * 2.0).max(80.0),
-        );
-        let lcd_inner = lcd_outer.shrink((2.5 * s).max(2.0));
-
-        let wheel_zone_left = lcd_outer.right() + (10.0 * s);
-        let wheel_zone_w = (body_rect.right() - pad - wheel_zone_left).max(60.0);
-        let wheel_d = (wheel_zone_w.min(body_h - pad * 1.85)).max(72.0);
-        let wheel_center = vec2(
-            wheel_zone_left + wheel_zone_w * 0.5,
-            body_rect.center().y + if self.hovered { 4.0 * s } else { 0.0 },
-        );
-        let wheel_rect = Rect::from_center_size(wheel_center, Vec2::splat(wheel_d));
-        let inner_d = (wheel_d * 0.37).round();
-        let center_rect = Rect::from_center_size(wheel_center, Vec2::splat(inner_d));
 
         region(ctx, "mini-ipod-root", screen, |ui| {
-            // === Left Inset LCD Screen ===
+            // === Left Inset LCD Screen (fitted pixel-exact inside the HD metallic bezel) ===
+            let lcd_radius = (5.0 * s).max(3.5);
+            let cover_col = Color::hex(cover_hex);
+            let screen_top_c = lcd_top.lerp(cover_col, 0.22);
+            let screen_bot_c = lcd_bot.lerp(cover_col, 0.14);
             {
                 let mut p = ui.painter();
-                // Glossy black outer bezel
-                p.fill(lcd_outer, (10.0 * s).max(7.0), Color::hex(0x0c0e12));
-                p.stroke(lcd_outer, (10.0 * s).max(7.0), 1.0, Color::white(0.14));
-                // Backlit LCD gradient
-                p.gradient(
-                    lcd_inner,
-                    (7.5 * s).max(5.0),
-                    lcd_top,
-                    lcd_bot,
-                    vec2(0.15, 1.0),
-                );
-                // Top glass sheen inside LCD
+                p.gradient(lcd_inner, lcd_radius, screen_top_c, screen_bot_c, vec2(0.18, 1.0));
+                // Subtle diagonal LCD glass sheen
                 let sheen = rect(
                     lcd_inner.left(),
                     lcd_inner.top(),
                     lcd_inner.width(),
-                    lcd_inner.height() * 0.38,
+                    lcd_inner.height() * 0.42,
                 );
                 p.gradient(
                     sheen,
-                    (6.0 * s).max(4.0),
-                    Color::white(0.16),
+                    lcd_radius,
+                    Color::white(0.14),
                     Color::white(0.0),
                     vec2(0.0, 1.0),
                 );
             }
 
-            // Album cover inside LCD (left)
+            // Album cover inside LCD (left, matching reference proportions)
             let lcd_pad = (9.0 * s).round();
             let prog_h = (22.0 * s).round();
             let art_sz = (lcd_inner.height() - lcd_pad * 2.0 - prog_h - 4.0 * s)
-                .min(lcd_inner.width() * 0.44)
-                .max(40.0)
+                .min(lcd_inner.width() * 0.50)
+                .max(44.0)
                 .round();
             let art_rect = rect(lcd_inner.left() + lcd_pad, lcd_inner.top() + lcd_pad, art_sz, art_sz);
 
+            ui.painter()
+                .shadow(art_rect, (7.0 * s).max(5.0), 8.0 * s, Color::black(0.36));
             if let Some(art_set) = art {
                 desk.cover(ui, art_rect, art_set, false, Icon::Music);
             } else {
@@ -693,7 +695,7 @@ impl MiniWidget {
                 p.icon(art_rect.center(), 20.0 * s, Icon::Music, skin_acc.fade(0.85));
             }
             ui.painter()
-                .stroke(art_rect, (7.0 * s).max(5.0), 1.0, Color::white(0.24));
+                .stroke(art_rect, (7.0 * s).max(5.0), 0.9, Color::white(0.22));
 
             let (art_r, _) = hit(
                 ui,
@@ -709,15 +711,15 @@ impl MiniWidget {
             }
 
             // Track title + artist inside LCD (right of album art)
-            let tx = art_rect.right() + (9.0 * s).round();
-            let tw = (lcd_inner.right() - lcd_pad - tx).max(36.0);
-            let title_fs = (14.5 * s).clamp(11.5, 17.5);
-            let artist_fs = (11.5 * s).clamp(9.5, 13.5);
-            let (line1, line2) = split_two_lines(&title_str, 16);
+            let tx = art_rect.right() + (8.0 * s).round();
+            let tw = (lcd_inner.right() - lcd_pad * 0.7 - tx).max(36.0);
+            let title_fs = (14.0 * s).clamp(11.0, 17.0);
+            let artist_fs = (11.0 * s).clamp(9.0, 13.0);
+            let (line1, line2) = split_two_lines(&title_str, 13);
             if let Some(l2) = line2 {
                 text(
                     ui,
-                    rect(tx, art_rect.top() + 3.0 * s, tw, title_fs + 4.0),
+                    rect(tx, art_rect.top() + 5.0 * s, tw, title_fs + 3.0),
                     &line1,
                     title_fs,
                     Weight::Bold,
@@ -725,7 +727,7 @@ impl MiniWidget {
                 );
                 text(
                     ui,
-                    rect(tx, art_rect.top() + title_fs + 5.0 * s, tw, title_fs + 4.0),
+                    rect(tx, art_rect.top() + title_fs + 7.0 * s, tw, title_fs + 3.0),
                     &l2,
                     title_fs,
                     Weight::Bold,
@@ -733,16 +735,16 @@ impl MiniWidget {
                 );
                 text(
                     ui,
-                    rect(tx, art_rect.top() + title_fs * 2.0 + 10.0 * s, tw, artist_fs + 4.0),
+                    rect(tx, art_rect.top() + title_fs * 2.0 + 13.0 * s, tw, artist_fs + 4.0),
                     &artist_str,
                     artist_fs,
-                    Weight::Medium,
-                    Color::white(0.82),
+                    Weight::Regular,
+                    Color::white(0.84),
                 );
             } else {
                 text(
                     ui,
-                    rect(tx, art_rect.top() + 10.0 * s, tw, title_fs + 5.0),
+                    rect(tx, art_rect.top() + 14.0 * s, tw, title_fs + 4.0),
                     &line1,
                     title_fs,
                     Weight::Bold,
@@ -750,37 +752,37 @@ impl MiniWidget {
                 );
                 text(
                     ui,
-                    rect(tx, art_rect.top() + title_fs + 16.0 * s, tw, artist_fs + 5.0),
+                    rect(tx, art_rect.top() + title_fs + 20.0 * s, tw, artist_fs + 4.0),
                     &artist_str,
                     artist_fs,
-                    Weight::Medium,
-                    Color::white(0.82),
+                    Weight::Regular,
+                    Color::white(0.84),
                 );
             }
 
-            // Bottom inside LCD: Elapsed | Scrubbable iPod progress bar | Total time
+            // Bottom inside LCD: Elapsed | Scrubbable classic frosted progress bar | Total time
             let time_fs = (10.5 * s).clamp(8.5, 12.5);
             let elapsed_txt = format_elapsed(pos_ms);
             let total_txt = format_elapsed(duration_ms);
-            let time_w = (34.0 * s).round();
-            let prog_y = lcd_inner.bottom() - prog_h + 2.0 * s;
+            let time_w = (30.0 * s).round();
+            let prog_y = lcd_inner.bottom() - prog_h + 1.0 * s;
 
             text(
                 ui,
                 rect(lcd_inner.left() + lcd_pad, prog_y, time_w, prog_h - 4.0),
                 &elapsed_txt,
                 time_fs,
-                Weight::Semibold,
-                Color::white(0.9),
+                Weight::Medium,
+                Color::white(0.92),
             );
-            let tot_w = ui.ctx.measure(&total_txt, time_fs, Weight::Semibold).x + 2.0;
+            let tot_w = ui.ctx.measure(&total_txt, time_fs, Weight::Medium).x + 2.0;
             text(
                 ui,
                 rect(lcd_inner.right() - lcd_pad - tot_w, prog_y, tot_w, prog_h - 4.0),
                 &total_txt,
                 time_fs,
-                Weight::Semibold,
-                Color::white(0.9),
+                Weight::Medium,
+                Color::white(0.92),
             );
 
             let bar_left = lcd_inner.left() + lcd_pad + time_w + 4.0;
@@ -810,47 +812,31 @@ impl MiniWidget {
             };
             {
                 let mut p = ui.painter();
-                let tr_h = (7.0 * s).clamp(5.0, 9.0);
+                let tr_h = (8.0 * s).clamp(6.0, 10.0);
                 let tr_r = Rect::from_center_size(bar_hit.center(), vec2(bar_w, tr_h));
-                p.fill(tr_r, (3.0 * s).max(2.0), Color::black(0.32));
-                p.stroke(tr_r, (3.0 * s).max(2.0), 0.8, Color::white(0.16));
+                p.fill(tr_r, (3.0 * s).max(2.0), Color::black(0.30));
+                p.stroke(tr_r, (3.0 * s).max(2.0), 0.75, Color::white(0.14));
                 let fill_w = (bar_w * shown_frac).max(0.0);
                 if fill_w > 1.0 {
                     let fill_r = rect(tr_r.left(), tr_r.top(), fill_w, tr_h);
                     p.gradient(
                         fill_r,
                         (3.0 * s).max(2.0),
-                        skin_acc.lerp(Color::WHITE, 0.35),
-                        Color::WHITE.fade(0.92),
+                        Color::white(0.50).lerp(skin_acc, 0.22),
+                        Color::white(0.86),
                         vec2(1., 0.),
                     );
                 }
             }
 
-            // === Right Circular Click Wheel ===
-            {
-                let mut p = ui.painter();
-                p.shadow(wheel_rect, Corner::Capsule, 8.0 * s, Color::black(0.34));
-                p.fill(wheel_rect, Corner::Capsule, wheel_bg);
-                p.stroke(
-                    wheel_rect,
-                    Corner::Capsule,
-                    1.2,
-                    if is_silver {
-                        Color::black(0.14)
-                    } else {
-                        Color::white(0.14)
-                    },
-                );
-            }
-
-            let ring_r = (wheel_d * 0.5 + inner_d * 0.5) * 0.5;
-            let btn_sz = (wheel_d * 0.28).max(24.0);
+            // === Pixel-Aligned Interactive Hit Zones over the HD Click Wheel ===
+            let ring_mid = (wheel_r + inner_r) * 0.5;
+            let hit_sz = ((wheel_r - inner_r) * 0.88).max(22.0);
 
             // Top: MUSIC (toggle Up Next drawer)
             let music_r = Rect::from_center_size(
-                vec2(wheel_center.x, wheel_center.y - ring_r),
-                vec2(wheel_d * 0.48, btn_sz * 0.85),
+                vec2(wheel_center.x, wheel_center.y - ring_mid),
+                vec2(wheel_r * 0.92, hit_sz * 0.82),
             );
             {
                 let (mr, mh) = hit(ui, "ipod-wheel-music", music_r, tr("Up next"));
@@ -859,24 +845,12 @@ impl MiniWidget {
                         music_r.shrink(2.0),
                         Corner::Capsule,
                         if self.queue_open {
-                            skin_acc.fade(0.26)
+                            skin_acc.fade(0.28)
                         } else {
-                            Color::white(0.10 * mh)
+                            Color::white(0.14 * mh)
                         },
                     );
                 }
-                center(
-                    ui,
-                    music_r,
-                    "MUSIC",
-                    (10.0 * s).clamp(8.0, 12.0),
-                    Weight::Bold,
-                    if self.queue_open {
-                        skin_acc
-                    } else {
-                        wheel_ink.fade(0.85 + 0.15 * mh)
-                    },
-                );
                 if mr.clicked() {
                     toggle_queue = true;
                 }
@@ -884,29 +858,33 @@ impl MiniWidget {
 
             // Left: Previous
             let prev_r = Rect::from_center_size(
-                vec2(wheel_center.x - ring_r, wheel_center.y),
-                Vec2::splat(btn_sz),
+                vec2(wheel_center.x - ring_mid, wheel_center.y),
+                Vec2::splat(hit_sz),
             );
-            if wheel_icon_btn(ui, "ipod-wheel-prev", prev_r, Icon::Backward, tr("Previous"), 13.5 * s, wheel_ink) {
+            if wheel_hit_glow(ui, "ipod-wheel-prev", prev_r, tr("Previous")) {
                 do_prev = true;
             }
 
             // Right: Next
             let next_r = Rect::from_center_size(
-                vec2(wheel_center.x + ring_r, wheel_center.y),
-                Vec2::splat(btn_sz),
+                vec2(wheel_center.x + ring_mid, wheel_center.y),
+                Vec2::splat(hit_sz),
             );
-            if wheel_icon_btn(ui, "ipod-wheel-next", next_r, Icon::Forward, tr("Next"), 13.5 * s, wheel_ink) {
+            if wheel_hit_glow(ui, "ipod-wheel-next", next_r, tr("Next")) {
                 do_next = true;
             }
 
             // Bottom: Play / Pause
             let play_r = Rect::from_center_size(
-                vec2(wheel_center.x, wheel_center.y + ring_r),
-                Vec2::splat(btn_sz),
+                vec2(wheel_center.x, wheel_center.y + ring_mid),
+                Vec2::splat(hit_sz),
             );
-            let play_ic = if playing { Icon::Pause } else { Icon::Play };
-            if wheel_icon_btn(ui, "ipod-wheel-play", play_r, play_ic, tr("Play / Pause"), 13.5 * s, wheel_ink) {
+            if wheel_hit_glow(
+                ui,
+                "ipod-wheel-play",
+                play_r,
+                if playing { tr("Pause") } else { tr("Play") },
+            ) {
                 do_toggle = true;
             }
 
@@ -919,25 +897,20 @@ impl MiniWidget {
                     tr("Click: Play/Pause · Double-click: Expand RustGlass"),
                 );
                 let cd = press(ui, &cr);
-                let draw_c = center_rect.shrink(cd * 1.4);
-                let mut p = ui.painter();
-                p.gradient(
-                    draw_c,
-                    Corner::Capsule,
-                    body_top.lerp(Color::WHITE, ch * 0.12),
-                    body_bot,
-                    vec2(0.2, 1.0),
-                );
-                p.stroke(
-                    draw_c,
-                    Corner::Capsule,
-                    1.0,
-                    if is_silver {
-                        Color::black(0.18)
-                    } else {
-                        Color::white(0.18)
-                    },
-                );
+                if ch > 0.02 || cd > 0.02 {
+                    let mut p = ui.painter();
+                    p.fill(
+                        center_rect.shrink(1.0 + cd * 1.5),
+                        Corner::Capsule,
+                        Color::white(0.08 * ch + 0.08 * cd),
+                    );
+                    p.stroke(
+                        center_rect.shrink(1.0),
+                        Corner::Capsule,
+                        1.0,
+                        Color::white(0.24 * ch),
+                    );
+                }
                 if cr.clicked() {
                     if ui.ctx.time - self.last_cover_click < 0.34 {
                         action = MiniAction::RestoreFull;
@@ -1843,6 +1816,7 @@ impl MiniWidget {
             if let Some(win) = window {
                 win.set_min_inner_size(Some(LogicalSize::new(target.0, target.1)));
                 let _ = win.request_inner_size(LogicalSize::new(target.0, target.1));
+                sync_window_shape(win, &desk.extra.mini_widget, self.queue_open, target);
             }
             ctx.request_repaint();
         }
@@ -1851,6 +1825,20 @@ impl MiniWidget {
                 let _ = win.drag_window();
             }
         }
+    }
+}
+
+fn sync_window_shape(
+    win: &Window,
+    prefs: &MiniWidgetPrefs,
+    queue_open: bool,
+    size_logical: (f32, f32),
+) {
+    if prefs.style == MiniWidgetStyle::Ipod && !queue_open {
+        let radius = size_logical.1 * IPOD_CORNER_RATIO;
+        crate::chrome::set_window_round_rgn(win, Some(radius), size_logical);
+    } else {
+        crate::chrome::set_window_round_rgn(win, None, size_logical);
     }
 }
 
@@ -1869,28 +1857,16 @@ fn split_two_lines(s: &str, max_first: usize) -> (String, Option<String>) {
     (s.to_owned(), None)
 }
 
-fn wheel_icon_btn(
-    ui: &mut Ui,
-    key: &'static str,
-    a: Rect,
-    kind: Icon,
-    label: &str,
-    icon_size: f32,
-    ink: Color,
-) -> bool {
+fn wheel_hit_glow(ui: &mut Ui, key: &'static str, a: Rect, label: &str) -> bool {
     let (r, h) = hit(ui, key, a, label);
     let d = press(ui, &r);
-    let draw_r = a.shrink(d * 1.4);
-    let mut p = ui.painter();
-    if h > 0.02 {
-        p.fill(draw_r, Corner::Capsule, Color::white(0.10 * h));
+    if h > 0.02 || d > 0.02 {
+        ui.painter().fill(
+            a.shrink(2.0 + d * 1.4),
+            Corner::Capsule,
+            Color::white(0.13 * h + 0.08 * d),
+        );
     }
-    p.icon(
-        draw_r.center(),
-        icon_size * (1.0 - d * 0.08),
-        kind,
-        ink.fade(0.84 + 0.16 * h),
-    );
     r.clicked()
 }
 
@@ -1979,19 +1955,19 @@ mod tests {
     fn ipod_size_scales_and_expands_queue_drawer() {
         let mut prefs = MiniWidgetPrefs::default();
         assert_eq!(prefs.style, MiniWidgetStyle::Ipod);
-        assert_eq!(target_widget_size(&prefs, false, false, 5), (388.0, 166.0));
+        assert_eq!(target_widget_size(&prefs, false, false, 5), (384.0, 180.0));
         assert_eq!(
             target_widget_size(&prefs, true, true, 3),
-            (388.0, (166.0 + 3.0 * 36.0 + 18.0))
+            (384.0, (180.0 + 3.0 * 36.0 + 18.0))
         );
 
         prefs.size = MiniWidgetSize::Small;
         let (sw, sh) = target_widget_size(&prefs, false, false, 0);
-        assert!(sw < 388.0 && sh < 166.0);
+        assert!(sw < 384.0 && sh < 180.0);
 
         prefs.size = MiniWidgetSize::Large;
         let (lw, lh) = target_widget_size(&prefs, false, false, 0);
-        assert!(lw > 388.0 && lh > 166.0);
+        assert!(lw > 384.0 && lh > 180.0);
     }
 
     #[test]

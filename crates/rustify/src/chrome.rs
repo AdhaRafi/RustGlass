@@ -30,6 +30,49 @@ extern "system" {
     ) -> i32;
 }
 
+#[cfg(windows)]
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    fn SetWindowRgn(hwnd: isize, hrgn: isize, redraw: i32) -> i32;
+}
+
+/// Clips the Win32 window to a smooth rounded rectangle matching the HD iPod chassis.
+/// Pass `None` to restore the default DWM window region.
+#[cfg(windows)]
+pub fn set_window_round_rgn(w: &Window, radius_logical: Option<f32>, size_logical: (f32, f32)) {
+    if let Ok(handle) = w.window_handle() {
+        if let RawWindowHandle::Win32(raw) = handle.as_raw() {
+            let hwnd = raw.hwnd.get() as isize;
+            unsafe {
+                match radius_logical {
+                    Some(rad) if rad > 1.0 => {
+                        let scale = w.scale_factor() as f32;
+                        let pw = (size_logical.0 * scale).round() as i32;
+                        let ph = (size_logical.1 * scale).round() as i32;
+                        let diam = (rad * scale * 2.0).round() as i32;
+                        let rgn = CreateRoundRectRgn(0, 0, pw + 1, ph + 1, diam, diam);
+                        if rgn != 0 {
+                            SetWindowRgn(hwnd, rgn, 1);
+                        }
+                    }
+                    _ => {
+                        SetWindowRgn(hwnd, 0, 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn set_window_round_rgn(_w: &Window, _radius_logical: Option<f32>, _size_logical: (f32, f32)) {}
+
 // Native non-client hit tests run before press/move events can be batched
 // by the frame limiter. No Rust pointers are retained by the window.
 #[cfg(windows)]
