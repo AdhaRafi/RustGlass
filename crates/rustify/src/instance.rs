@@ -273,7 +273,7 @@ mod imp {
             }
         }
         if failed {
-            Err(crate::i18n::tr("Couldn’t close the open Rustify window.").into())
+            Err(crate::i18n::tr("Couldn’t close the open RustGlass window.").into())
         } else {
             Ok(selected.len())
         }
@@ -318,21 +318,21 @@ mod imp {
         #[cfg(target_os = "macos")]
         {
             return Command::new("osascript")
-                .args(["-e", r#"tell application "Rustify" to activate"#])
+                .args(["-e", r#"tell application "RustGlass" to activate"#])
                 .output()
                 .is_ok_and(|out| out.status.success());
         }
         #[cfg(all(unix, not(target_os = "macos")))]
         {
             for (bin, args) in [
-                ("wmctrl", vec!["-a", "Rustify"]),
+                ("wmctrl", vec!["-a", "RustGlass"]),
                 (
                     "xdotool",
                     vec![
                         "search",
                         "--onlyvisible",
                         "--name",
-                        "^Rustify$",
+                        "^RustGlass$",
                         "windowactivate",
                         "--sync",
                     ],

@@ -347,7 +347,7 @@ fn finalize_update(_r: &UpdateRelease, part: &Path) -> Result<(PathBuf, PathBuf,
     {
         (exe.clone(), false)
     } else {
-        (update_dir().join("Rustify"), true)
+        (update_dir().join("RustGlass"), true)
     };
     let parent = target
         .parent()
@@ -359,7 +359,7 @@ fn finalize_update(_r: &UpdateRelease, part: &Path) -> Result<(PathBuf, PathBuf,
         target
             .file_name()
             .and_then(|s| s.to_str())
-            .unwrap_or("Rustify"),
+            .unwrap_or("RustGlass"),
         unique_suffix()
     ));
     if fs::rename(part, &stage).is_err() {
@@ -378,7 +378,7 @@ fn mac_app_bundle() -> Result<PathBuf, String> {
             return Ok(ancestor.to_path_buf());
         }
     }
-    Err("Rustify is not running from a .app bundle".into())
+    Err("RustGlass is not running from a .app bundle".into())
 }
 
 #[cfg(target_os = "macos")]
@@ -416,9 +416,9 @@ fn finalize_update(r: &UpdateRelease, part: &Path) -> Result<StagedInstall, Stri
     let Some(found) = app else {
         let _ = fs::remove_dir_all(&extract);
         let _ = fs::remove_file(part);
-        return Err(tr("Update archive has no Rustify.app").into());
+        return Err(tr("Update archive has no RustGlass.app").into());
     };
-    let new_app = work.join(format!("Rustify-{}.app", r.version));
+    let new_app = work.join(format!("RustGlass-{}.app", r.version));
     if new_app.exists() {
         let _ = fs::remove_dir_all(&new_app);
     }
@@ -432,7 +432,7 @@ fn finalize_update(r: &UpdateRelease, part: &Path) -> Result<StagedInstall, Stri
         current
     } else {
         let home = std::env::var("HOME").map_err(|_| "HOME is not set")?;
-        let fallback = PathBuf::from(home).join("Applications").join("Rustify.app");
+        let fallback = PathBuf::from(home).join("Applications").join("RustGlass.app");
         fs::create_dir_all(fallback.parent().unwrap_or(Path::new("/Applications")))
             .map_err(|e| format!("Applications folder: {e}"))?;
         fallback
@@ -536,7 +536,7 @@ fn write_user_desktop(exe: &Path) {
     }
     let exec = exe.to_string_lossy().replace('"', "\\\"");
     let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Rustify\nComment=Independent Spotify client\nExec=\"{exec}\"\nIcon=rustify\nTerminal=false\nCategories=AudioVideo;Audio;Player;\n"
+        "[Desktop Entry]\nType=Application\nName=RustGlass\nComment=Independent Spotify client\nExec=\"{exec}\"\nIcon=rustify\nTerminal=false\nCategories=AudioVideo;Audio;Player;\n"
     );
     let _ = fs::write(dir.join("rustify.desktop"), text);
 }
@@ -576,7 +576,7 @@ impl StagedUpdate {
                     target
                         .file_name()
                         .and_then(|s| s.to_str())
-                        .unwrap_or("Rustify"),
+                        .unwrap_or("RustGlass"),
                     unique_suffix()
                 ));
                 if target.exists() {

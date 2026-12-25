@@ -53,7 +53,7 @@ pub fn startup() -> Option<Result<(), String>> {
     crate::i18n::set(crate::i18n::Language::detect());
     let existing = install::registered();
     if remove && !install::installed(&exe) {
-        return Some(Err(tr("Rustify is not installed here.").into()));
+        return Some(Err(tr("RustGlass is not installed here.").into()));
     }
     let dir = existing
         .as_deref()
@@ -70,9 +70,9 @@ pub fn startup() -> Option<Result<(), String>> {
     Some(run(
         Options {
             title: if remove {
-                tr("Uninstall Rustify")
+                tr("Uninstall RustGlass")
             } else {
-                tr("Rustify Setup")
+                tr("RustGlass Setup")
             }
             .into(),
             icon: Some(chrome::app_icon()),
@@ -147,12 +147,12 @@ impl Setup {
                     ctx.host_commands.push(HostCommand::Close);
                     return;
                 }
-                let player = Path::new(&self.dir).join("Rustify.exe");
+                let player = Path::new(&self.dir).join("RustGlass.exe");
                 if Command::new(player).current_dir(&self.dir).spawn().is_err() {
                     self.finishing = false;
                     self.existing = true;
                     self.error =
-                        tr("Installed. Couldn’t start Rustify. Try the Start menu.").into();
+                        tr("Installed. Couldn’t start RustGlass. Try the Start menu.").into();
                 } else {
                     ctx.host_commands.push(HostCommand::Close);
                 }
@@ -202,9 +202,9 @@ impl Setup {
                     let mut path = PathBuf::from(selected);
                     if path
                         .file_name()
-                        .is_none_or(|n| !n.eq_ignore_ascii_case("Rustify"))
+                        .is_none_or(|n| !n.eq_ignore_ascii_case("RustGlass"))
                     {
-                        path.push("Rustify");
+                        path.push("RustGlass");
                     }
                     self.dir = path.display().to_string();
                     self.error.clear();
@@ -227,16 +227,16 @@ impl Setup {
         let w = a.width();
         let busy = self.task.is_some() || self.finishing;
         let title = if self.remove {
-            tr("Uninstall Rustify?")
+            tr("Uninstall RustGlass?")
         } else if self.existing {
-            tr("Reinstall Rustify")
+            tr("Reinstall RustGlass")
         } else {
-            tr("Install Rustify")
+            tr("Install RustGlass")
         };
         let subtitle = if self.remove {
             tr("This removes the app and its shortcuts.").into()
         } else if self.existing {
-            tr("Reinstall closes any open Rustify window first.").into()
+            tr("Reinstall closes any open RustGlass window first.").into()
         } else {
             tf(
                 "For your Windows account  ·  {version}",
@@ -266,9 +266,9 @@ impl Setup {
         }
         if busy {
             let msg = if self.remove {
-                tr("Removing Rustify…")
+                tr("Removing RustGlass…")
             } else {
-                tr("Installing Rustify…")
+                tr("Installing RustGlass…")
             };
             center(
                 ui,

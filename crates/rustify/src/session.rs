@@ -401,6 +401,7 @@ impl Desk {
         if cfg!(test) {
             return;
         }
+        profiles::sync_active_profile(&mut self.extra);
         let a = self.player.snapshot();
         let p = &mut self.prefs;
         if self.v.snapshot_ready {
@@ -1169,12 +1170,12 @@ impl Desk {
             Some(t) => {
                 let artists = t.artist_names.trim();
                 if artists.is_empty() {
-                    format!("Rustify — {}", t.title)
+                    format!("RustGlass — {}", t.title)
                 } else {
-                    format!("Rustify — {} — {}", t.title, artists)
+                    format!("RustGlass — {} — {}", t.title, artists)
                 }
             }
-            None => "Rustify".into(),
+            None => "RustGlass".into(),
         };
         tray::status(&tip, a.is_playing());
     }

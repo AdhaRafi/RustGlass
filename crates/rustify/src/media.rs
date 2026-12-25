@@ -57,7 +57,7 @@ mod linux {
         }
         #[zbus(property)]
         fn identity(&self) -> String {
-            "Rustify".into()
+            "RustGlass".into()
         }
         #[zbus(property)]
         fn desktop_entry(&self) -> String {
@@ -583,7 +583,7 @@ mod linux {
                 )
                 .unwrap();
             let identity: OwnedValue = reply.body().deserialize().unwrap();
-            assert_eq!(String::try_from(identity).unwrap(), "Rustify");
+            assert_eq!(String::try_from(identity).unwrap(), "RustGlass");
 
             conn.call_method(
                 Some(BUS_NAME),

@@ -539,7 +539,7 @@ impl Desk {
         title(ui, tr("Local Files"));
         para(
             ui,
-            tr("MP3, M4A, AAC, FLAC, Ogg and WAV. Drop a folder here or choose one below."),
+            tr("Works offline with your own audio files (MP3, M4A, AAC, FLAC, Ogg, WAV). Drop a folder here or choose one below."),
         );
         ui.horizontal(|ui| {
             if action(ui, tr("Add folder"), Icon::Plus, true) {
@@ -700,6 +700,27 @@ impl Desk {
         ) {
             self.popup(ui.ctx, Menu::Logout)
         }
+        let prof_act = profiles::draw_profiles_card(
+            ui,
+            &mut self.extra,
+            &mut self.v.profile_draft_name,
+        );
+        self.v.editing |= prof_act.editing;
+        if prof_act.switched {
+            self.player.equalizer().configure(self.extra.eq_config());
+            self.save();
+            ui.ctx.toast(
+                Some(Icon::Check),
+                &tf(
+                    "Switched to {name}",
+                    &[("name", self.extra.profiles.active_name())],
+                ),
+            );
+            ui.ctx.request_repaint();
+        } else if prof_act.saved {
+            self.save();
+            ui.ctx.request_repaint();
+        }
         heading(ui, tr("Playback"));
         let a = self.setting(ui, tr("Volume"));
         self.volume(ui, a);
@@ -812,7 +833,7 @@ impl Desk {
             para(ui, tr(&self.connect.status()));
             para(
                 ui,
-                tr("Connect uses a private Spotify session, so Discord shows only Rustify."),
+                tr("Connect uses a private Spotify session, so Discord shows only RustGlass."),
             );
         }
         heading(ui, tr("Appearance"));
@@ -890,8 +911,102 @@ impl Desk {
         }
         para(
             ui,
-            tr("Shrink into a floating Liquid Glass mini player instead of minimizing to the taskbar."),
+            tr("Shrink into a floating mini player instead of minimizing. Click × on the widget anytime to hide it while music keeps playing."),
         );
+        {
+            let b = self.setting(ui, tr("Mini widget style"));
+            let mut st = match self.extra.mini_widget.style {
+                mini_widget::MiniWidgetStyle::Ipod => 0,
+                mini_widget::MiniWidgetStyle::GlassCard => 1,
+            };
+            if ui
+                .in_rect("mini-style-seg", b, |ui| {
+                    ui.add(
+                        Segmented::new(&mut st, &[tr("iPod Wheel"), tr("Glass Card")])
+                            .width(b.width()),
+                    )
+                })
+                .changed()
+            {
+                self.extra.mini_widget.style = if st == 0 {
+                    mini_widget::MiniWidgetStyle::Ipod
+                } else {
+                    mini_widget::MiniWidgetStyle::GlassCard
+                };
+                self.save();
+            }
+
+            let b = self.setting(ui, tr("Mini widget size"));
+            let mut sz = match self.extra.mini_widget.size {
+                mini_widget::MiniWidgetSize::Small => 0,
+                mini_widget::MiniWidgetSize::Medium => 1,
+                mini_widget::MiniWidgetSize::Large => 2,
+            };
+            if ui
+                .in_rect("mini-size-seg", b, |ui| {
+                    ui.add(
+                        Segmented::new(&mut sz, &[tr("Compact"), tr("Normal"), tr("Large")])
+                            .width(b.width()),
+                    )
+                })
+                .changed()
+            {
+                self.extra.mini_widget.size = mini_widget::MiniWidgetSize::ALL[sz];
+                self.save();
+            }
+
+            let sw_row = self.setting(ui, tr("Mini widget finish"));
+            let count = mini_widget::MiniWidgetSkin::ALL.len();
+            let dot_sz = 24.;
+            let gap = ((sw_row.width() - count as f32 * dot_sz) / (count as f32 - 1.).max(1.))
+                .clamp(4., 12.);
+            for (i, skin) in mini_widget::MiniWidgetSkin::ALL.iter().copied().enumerate() {
+                let sx = sw_row.left() + i as f32 * (dot_sz + gap);
+                if sx + dot_sz > sw_row.right() + 1. {
+                    break;
+                }
+                let r_dot = rect(sx, sw_row.center().y - dot_sz * 0.5, dot_sz, dot_sz);
+                let active = self.extra.mini_widget.skin == skin;
+                let (r, hv) = hit(ui, ("mini-skin-sw", i), r_dot, skin.label());
+                let draw_r = r_dot.expand(hv * 1.6);
+                let col = skin.swatch();
+                ui.painter().fill(draw_r, Corner::Capsule, col);
+                ui.painter().stroke(
+                    draw_r,
+                    Corner::Capsule,
+                    if active { 2.0 } else { 1.0 },
+                    if active {
+                        Color::WHITE
+                    } else {
+                        Color::white(0.28)
+                    },
+                );
+                if active {
+                    ui.painter().icon(
+                        draw_r.center(),
+                        11.,
+                        Icon::Check,
+                        theme_studio::high_contrast_ink(col),
+                    );
+                }
+                if r.clicked() {
+                    self.extra.mini_widget.skin = skin;
+                    self.save();
+                }
+            }
+
+            let preview_row = row(ui, 38.);
+            if pill(
+                ui,
+                "mini-preview-btn",
+                sub(preview_row, 0., 2., 184., 34.),
+                tr("Preview mini widget"),
+                Some(Icon::Devices),
+                false,
+            ) {
+                self.v.want_mini_preview = true;
+            }
+        }
         if self.setting_switch(ui, tr("Custom CSS (hot-reload)"), self.extra.custom_css) {
             self.extra.custom_css ^= true;
             self.save();
@@ -988,7 +1103,7 @@ impl Desk {
         );
         para(
             ui,
-            tr("Uses the Rustify Discord application. The GitHub button is visible to other viewers; Discord hides it from your own profile."),
+            tr("Uses the RustGlass Discord application. The GitHub button is visible to other viewers; Discord hides it from your own profile."),
         );
         heading(ui, tr("Storage"));
         let a = self.setting(ui, tr("Cache limit after restart"));

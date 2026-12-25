@@ -1141,7 +1141,7 @@ impl Link {
             view,
             &cluster,
             &id,
-            Some(tr("Ready · Select Rustify in Spotify on your phone")),
+            Some(tr("Ready · Select RustGlass in Spotify on your phone")),
         );
         let (wire_tx, mut wire_rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
         let worker = self.client.clone();
@@ -1212,8 +1212,8 @@ impl Link {
                             last_state = Some(current);
                         }
                         set_status(view, if state.request.is_active {
-                            tr("Connected · Control Rustify from Spotify")
-                        } else { tr("Ready · Select Rustify in Spotify on your phone") });
+                            tr("Connected · Control RustGlass from Spotify")
+                        } else { tr("Ready · Select RustGlass in Spotify on your phone") });
                     } else {
                         if state.request.is_active && state.request.device.player_state.is_paused
                             && last_check.elapsed() >= Duration::from_secs(60) {

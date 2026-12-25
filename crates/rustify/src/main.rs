@@ -12,6 +12,7 @@ mod instance;
 mod media;
 mod mini_widget;
 mod model;
+mod profiles;
 mod stage;
 mod theme_studio;
 mod verse;
@@ -462,13 +463,20 @@ impl App for Rustify {
                             }
                         }
                     }
-                    mini_widget::MiniAction::MinimizeTaskbar => {
+                    mini_widget::MiniAction::DismissToTray => {
                         if let Some(w) = &self.window {
                             if let Some(pos) = self.mini.exit(w) {
                                 d.extra.mini_pos = Some(pos);
                                 d.save();
                             }
-                            w.set_minimized(true);
+                            if tray::enabled() && tray::can_hide() {
+                                w.set_visible(false);
+                                tray::set_visible(false);
+                            } else {
+                                w.set_minimized(true);
+                            }
+                            self.was_minimized = true;
+                            native::trim_working_set();
                         }
                     }
                     mini_widget::MiniAction::None => {}
@@ -478,10 +486,12 @@ impl App for Rustify {
                 d.shell(ctx, self.glow.unwrap());
                 d.windows(self.window.as_deref());
                 if let Some(w) = &self.window {
-                    let want_mini = chrome::controls(ctx, w, d.extra.mini_on_minimize);
+                    let want_mini = chrome::controls(ctx, w, d.extra.mini_on_minimize)
+                        || std::mem::take(&mut d.v.want_mini_preview);
                     if want_mini {
                         d.v.expanded = false;
                         d.v.pane = Pane::None;
+                        d.v.profile_menu_open = false;
                         d.movie.release_video(ctx);
                         let cur_art = d
                             .audio
@@ -490,7 +500,7 @@ impl App for Rustify {
                             .map(|t| t.art.clone())
                             .filter(|a| !a.sources.is_empty());
                         d.art.trim_for_mini(ctx, cur_art.as_ref());
-                        self.mini.enter(w, d.extra.mini_pos);
+                        self.mini.enter(w, d.extra.mini_pos, &d.extra.mini_widget);
                     }
                 }
             }

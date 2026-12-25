@@ -332,7 +332,11 @@ pub struct Extras {
     #[serde(default = "default_true")]
     pub mini_on_minimize: bool,
     #[serde(default)]
+    pub mini_widget: mini_widget::MiniWidgetPrefs,
+    #[serde(default)]
     pub mini_pos: Option<(i32, i32)>,
+    #[serde(default)]
+    pub profiles: profiles::ProfileStore,
     pub skip_dj_speech: bool,
     #[serde(default)]
     pub dj_access: Option<bool>,
@@ -553,6 +557,10 @@ pub struct View {
     pub pos_synced_ms: u64,
     pub pos_synced_at: f64,
     pub pos_synced_uri: String,
+    pub profile_menu_open: bool,
+    pub profile_draft_name: String,
+    pub profile_pill_rect: Rect,
+    pub want_mini_preview: bool,
 }
 /// An endless list on the search page.
 #[derive(Clone, Copy, Debug, PartialEq)]

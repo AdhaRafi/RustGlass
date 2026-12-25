@@ -45,6 +45,8 @@ impl Desk {
                 ctx.set_popup(Id::new("player-more"), false)
             } else if self.dj.open {
                 self.dj_escape(ctx);
+            } else if self.v.profile_menu_open {
+                self.v.profile_menu_open = false
             } else if self.v.search_history_open {
                 self.v.search_history_open = false;
                 self.v.editing = false;
@@ -432,6 +434,7 @@ impl Desk {
                 ui.opacity = opacity;
             });
         self.player_more(ctx);
+        self.profile_switcher_popup(ctx);
         self.dj_panel(ctx);
         self.menu(ctx);
         self.credits_modal(ctx);
@@ -678,8 +681,12 @@ impl Desk {
                     }
                 }
             });
-        let width = (a.width() - 230.).clamp(220., 500.);
-        let search = rect(a.center().x - width * 0.5, y - 21., width, 42.);
+        profiles::ProfileStore::ensure_defaults(&mut self.extra);
+        let prof_name = self.extra.profiles.active_name().to_owned();
+        let prof_badge = self.extra.profiles.active_badge();
+        let prof_w = (ctx.measure(&prof_name, 12.5, Weight::Semibold).x + 44.).clamp(82., 148.);
+        let width = (a.width() - 245. - prof_w).clamp(180., 470.);
+        let search = rect(a.center().x - width * 0.5 - 16., y - 21., width, 42.);
         self.v.search_rect = search;
         Panel::new("search", search)
             .presence(chrome)
@@ -745,8 +752,69 @@ impl Desk {
                 }
             });
         let b = rect(a.right() - 42., y - 21., 42., 42.);
+        let pill_r = rect(b.left() - 10. - prof_w, y - 18., prof_w, 36.);
+        self.v.profile_pill_rect = pill_r;
         region(ctx, "tools", a, |ui| {
             ui.opacity = chrome;
+            // Quick Profile Switcher Pill
+            let (pr, ph) = hit(ui, "profile-pill", pill_r, tr("Switch profile"));
+            let pd = press(ui, &pr);
+            let draw_p = pill_r.shrink(pd * 1.1);
+            {
+                let mut p = ui.painter();
+                p.fill(
+                    draw_p,
+                    Corner::Capsule,
+                    if self.v.profile_menu_open {
+                        prof_badge.fade(0.22)
+                    } else {
+                        Color::white(0.08 + ph * 0.08)
+                    },
+                );
+                p.stroke(
+                    draw_p,
+                    Corner::Capsule,
+                    1.0,
+                    if self.v.profile_menu_open {
+                        prof_badge.fade(0.75)
+                    } else {
+                        Color::white(0.16 + ph * 0.14)
+                    },
+                );
+                let dot = Rect::from_center_size(
+                    vec2(draw_p.left() + 14., draw_p.center().y),
+                    Vec2::splat(9.),
+                );
+                p.fill(dot, Corner::Capsule, prof_badge);
+                p.icon(
+                    vec2(draw_p.right() - 13., draw_p.center().y),
+                    11.,
+                    if self.v.profile_menu_open {
+                        Icon::ChevronUp
+                    } else {
+                        Icon::ChevronDown
+                    },
+                    MUTED.lerp(WHITE, ph),
+                );
+            }
+            text(
+                ui,
+                rect(
+                    draw_p.left() + 24.,
+                    draw_p.top(),
+                    (draw_p.width() - 44.).max(24.),
+                    draw_p.height(),
+                ),
+                &prof_name,
+                12.5,
+                Weight::Semibold,
+                WHITE,
+            );
+            if pr.clicked() {
+                self.v.profile_menu_open = !self.v.profile_menu_open;
+                self.v.search_history_open = false;
+            }
+
             let (r, t) = hit(ui, "me", b, tr("Profile and settings"));
             ui.painter().stroke(
                 b.expand(2.),
@@ -762,12 +830,166 @@ impl Desk {
                 ui.painter().icon(b.center(), 23., Icon::User, WHITE)
             }
             if r.clicked() {
+                self.v.profile_menu_open = false;
                 if self.route != Route::Settings {
                     self.v.next_transition = Some(Transition::SlideX(1.0));
                 }
                 self.go(Route::Settings)
             }
         });
+    }
+    fn profile_switcher_popup(&mut self, ctx: &mut Context) {
+        if !self.v.profile_menu_open || self.v.expanded || self.v.fullscreen {
+            return;
+        }
+        profiles::ProfileStore::ensure_defaults(&mut self.extra);
+        let items: Vec<(String, String, u32, String)> = self
+            .extra
+            .profiles
+            .profiles
+            .iter()
+            .map(|p| {
+                (
+                    p.id.clone(),
+                    p.name.clone(),
+                    p.badge_hex,
+                    format!(
+                        "{} · {}",
+                        p.mini_widget.style.label(),
+                        p.mini_widget.skin.label()
+                    ),
+                )
+            })
+            .collect();
+        let active_id = self.extra.profiles.active_id.clone();
+        let anchor = self.v.profile_pill_rect;
+        let pw = 248.;
+        let row_h = 44.;
+        let ph = (14. + 24. + items.len() as f32 * row_h + 10. + 34. + 12.).min(420.);
+        let px = (anchor.right() - pw).clamp(16., (ctx.screen.width() - pw - 16.).max(16.));
+        let py = anchor.bottom() + 8.;
+        let prect = rect(px, py, pw, ph);
+
+        if ctx.input.pressed
+            && ctx
+                .input
+                .pointer
+                .is_some_and(|p| !prect.contains(p) && !anchor.contains(p))
+        {
+            self.v.profile_menu_open = false;
+            return;
+        }
+
+        let mut picked: Option<String> = None;
+        let mut open_settings = false;
+        Panel::new("profile-switcher", prect)
+            .order(Order::Popup)
+            .corner(20.)
+            .padding(12.)
+            .show(ctx, |ui| {
+                let a = ui.available();
+                text(
+                    ui,
+                    sub(a, 6., 0., a.width() - 12., 20.),
+                    tr("Switch profile"),
+                    12.,
+                    Weight::Semibold,
+                    MUTED,
+                );
+                let mut y = 24.;
+                for (idx, (id, name, hex, sub_lbl)) in items.iter().enumerate() {
+                    let rr = sub(a, 0., y, a.width(), row_h - 4.);
+                    let is_active = *id == active_id;
+                    let (r, hv) = hit(ui, ("prof-pop", idx), rr, name);
+                    let badge = Color::hex(*hex);
+                    if is_active || hv > 0.02 {
+                        ui.painter().fill(
+                            rr,
+                            12.,
+                            if is_active {
+                                badge.fade(0.18)
+                            } else {
+                                Color::white(0.09 * hv)
+                            },
+                        );
+                    }
+                    let dot = Rect::from_center_size(
+                        vec2(rr.left() + 16., rr.center().y),
+                        Vec2::splat(11.),
+                    );
+                    ui.painter().fill(dot, Corner::Capsule, badge);
+                    text(
+                        ui,
+                        rect(rr.left() + 30., rr.top() + 4., rr.width() - 56., 18.),
+                        name,
+                        13.,
+                        Weight::Semibold,
+                        WHITE,
+                    );
+                    text(
+                        ui,
+                        rect(rr.left() + 30., rr.top() + 21., rr.width() - 56., 14.),
+                        sub_lbl,
+                        10.5,
+                        Weight::Regular,
+                        MUTED,
+                    );
+                    if is_active {
+                        ui.painter().icon(
+                            vec2(rr.right() - 16., rr.center().y),
+                            13.,
+                            Icon::Check,
+                            badge,
+                        );
+                    }
+                    if r.clicked() {
+                        picked = Some(id.clone());
+                    }
+                    y += row_h;
+                }
+                ui.painter().line(
+                    vec2(a.left() + 4., a.top() + y + 2.),
+                    vec2(a.right() - 4., a.top() + y + 2.),
+                    1.0,
+                    Color::white(0.1),
+                );
+                let foot = sub(a, 0., y + 8., a.width(), 32.);
+                let (fr, fh) = hit(ui, "prof-manage", foot, tr("Manage profiles"));
+                if fh > 0.02 {
+                    ui.painter().fill(foot, 10., Color::white(0.08 * fh));
+                }
+                center(
+                    ui,
+                    foot,
+                    tr("Manage & create profiles…"),
+                    12.5,
+                    Weight::Semibold,
+                    MUTED.lerp(WHITE, fh),
+                );
+                if fr.clicked() {
+                    open_settings = true;
+                }
+            });
+
+        if let Some(id) = picked {
+            if profiles::switch_profile(&mut self.extra, &id) {
+                self.player.equalizer().configure(self.extra.eq_config());
+                self.save();
+                ctx.toast(
+                    Some(Icon::Check),
+                    &tf(
+                        "Switched to {name}",
+                        &[("name", self.extra.profiles.active_name())],
+                    ),
+                );
+                ctx.request_repaint();
+            }
+            self.v.profile_menu_open = false;
+        }
+        if open_settings {
+            self.v.profile_menu_open = false;
+            self.go(Route::Settings);
+        }
     }
     fn side(&mut self, ui: &mut Ui, narrow: bool) {
         let a = ui.available();

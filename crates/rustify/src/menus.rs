@@ -1598,7 +1598,7 @@ fn sign_out_dialog(
             center(
                 ui,
                 sub(a, 0., 0., a.width(), 38.),
-                tr("Sign out of Rustify?"),
+                tr("Sign out of RustGlass?"),
                 30.,
                 Weight::Bold,
                 WHITE,

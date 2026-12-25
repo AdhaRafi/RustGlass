@@ -355,7 +355,7 @@ fn render_lyric_progress() {
                     );
                 }
                 let line = lyrics::LyricLine {
-                    words: "Rustify".into(),
+                    words: "RustGlass".into(),
                     ..Default::default()
                 };
                 let layout = ui.layout_text(&line.words, &TextStyle::new(44.).weight(Weight::Bold));

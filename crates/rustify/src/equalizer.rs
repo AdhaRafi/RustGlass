@@ -728,9 +728,9 @@ impl Desk {
         let footer = sub(card, 18., card.height() - 35., w - 122., 23.);
         if !self.extra.eq_no_spectrum && self.remote_target().is_some() {
             let hint = if narrow {
-                tr("Spectrum: select Rustify in Connect")
+                tr("Spectrum: select RustGlass in Connect")
             } else {
-                tr("To see the live spectrum, select Rustify in Connect")
+                tr("To see the live spectrum, select RustGlass in Connect")
             };
             if link_text_ex(ui, "eq-connect", footer, hint, 12.5, Weight::Medium, ACCENT).0 {
                 self.connect.refresh();
